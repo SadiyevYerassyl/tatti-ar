@@ -35,7 +35,7 @@ function failed(e){
 function makeBear(T,parent){
  const body=new T.Group(),turn=new T.Group(),paw=new T.Group()
  parent.add(turn);turn.add(body);body.add(paw)
- body.rotation.x=Math.PI/2;body.position.y=-.045
+ body.rotation.x=Math.PI/2;body.position.y=-.095
  const geo=new T.SphereGeometry(1,24,18),mats={}
  const ball=(color,x,y,z,r,h=r,d=r,group=body)=>{
   const mat=mats[color]??=new T.MeshStandardMaterial({color,roughness:.68})
@@ -61,10 +61,10 @@ function makeBear(T,parent){
  cam.onpointermove=e=>{if(last!==null){angle+=(e.clientX-last)*.016;last=e.clientX}}
  cam.onpointerup=cam.onlostpointercapture=cam.onpointercancel=()=>last=null
  const shadow=new T.Mesh(new T.CircleGeometry(.13,48),new T.MeshBasicMaterial({color:0x241106,transparent:true,opacity:.26}))
- shadow.scale.y=.68;shadow.position.z=.001;shadow.position.y=-.045;parent.add(shadow)
+ shadow.scale.y=.68;shadow.position.z=.001;shadow.position.y=-.095;parent.add(shadow)
  return (t,age)=>{
-  let s=Math.min(1,age/650);body.scale.setScalar(.039*(1-Math.pow(1-s,3))*(1+.013*Math.sin(t*3)))
-  paw.rotation.z=.25+.5*Math.sin(5*t);turn.rotation.z=angle;body.rotation.x=Math.PI/2-.38;body.position.z=.012
+  let s=Math.min(1,age/650);body.scale.setScalar(.032*(1-Math.pow(1-s,3))*(1+.013*Math.sin(t*3)))
+  paw.rotation.z=.25+.5*Math.sin(5*t);body.rotation.y=angle;body.rotation.x=Math.PI/2-.72;body.position.z=.029
  }
 }
 const test=location.hash==='#test'
@@ -75,7 +75,7 @@ async function testVideo(){
  const image=$('front');await image.decode()
  const draw=()=>{g.fillStyle='#bbb';g.fillRect(0,0,960,640);g.save();g.translate(480,345);g.rotate(.065);g.filter='grayscale(1)';g.drawImage(image,-350,-156,700,312);g.restore()}
  draw();const v=document.createElement('video');v.autoplay=true;v.muted=true;v.playsInline=true;v.style.position='absolute';cam.append(v);ar.video=v
- v.srcObject=screen.captureStream(12);setInterval(draw,100);await v.play()
+ v.srcObject=screen.captureStream(12);setInterval(draw,100);await v.play();v.width=v.videoWidth;v.height=v.videoHeight
 }
 play.onclick=async()=>{
  active=true;play.disabled=true;msg.textContent='Загружаю распознавание…'
@@ -93,7 +93,33 @@ play.onclick=async()=>{
   function status(on){$('frame').hidden=on;tip.textContent=on?'Мишка на карте! Поверните его пальцем.':'Покажите карту целиком. Начните прямо над листом.'}
   anchor.onTargetFound=()=>{found=performance.now();status(true)}
   anchor.onTargetLost=()=>{found=0;status(false)}
-  await ar.start();clearTimeout(watch);status(!!found)
+  await ar.start();
+  const ctrl=ar.controller;ctrl.stopProcessVideo()
+  await new Promise(r=>setTimeout(r,250))
+  let lastHit=0, previous=null, running=true
+  
+  window.addEventListener('pagehide',()=>running=false)
+  async function locate(){
+    if(!running||!ar.video?.srcObject)return
+    if(document.hidden){requestAnimationFrame(locate);return}
+    try{
+      const {featurePoints}=await ctrl.detect(ar.video)
+      const mt=featurePoints.length>5?await ctrl.match(featurePoints,0):{}
+      if(mt.modelViewTransform){
+        let pose=ctrl.getWorldMatrix(mt.modelViewTransform,0)
+        lastHit=performance.now()
+        let worldMatrix=pose.map((p,j)=>previous?previous[j]*.48+p*.52:p)
+        previous=worldMatrix
+        ctrl.onUpdate({type:'updateMatrix',targetIndex:0,worldMatrix})
+      }else if(performance.now()-lastHit>400&&previous){
+        previous=null
+        ctrl.onUpdate({type:'updateMatrix',targetIndex:0,worldMatrix:null})
+      }
+      requestAnimationFrame(locate)
+    }catch(e){if(running)failed(e)}
+  }
+  locate()
+clearTimeout(watch);status(!!found)
   renderer.setAnimationLoop(()=>{let now=performance.now();if(found)update(now/1000,now-found);renderer.render(scene,camera)})
  }catch(e){failed(e)}
 }
